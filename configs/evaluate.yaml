@@ -1,0 +1,10 @@
+# Evaluation config: NMSE, MRT beamforming rate, and inference complexity
+evaluation:
+  horizons: [1, 2, 4]
+  speeds_mps: [0.5, 1.0, 2.0, 4.0]
+  snr_db_grid: [0.0, 10.0, 20.0]
+  metrics_csv: "results/metrics.csv"
+  figures_dir: "results/figures"
+  measure_complexity: true
+  warmup_iters: 50
+  timed_iters: 500

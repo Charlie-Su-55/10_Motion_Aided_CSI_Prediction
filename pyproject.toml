@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "motion-csi"
+version = "0.1.0"
+description = "Motion-Aided Lightweight Channel Prediction for Mobile Industrial Devices (MSc Thesis & IEEE VTC2027-Fall)"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch>=2.9.0",
+    "sionna-no-rt>=2.0.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "matplotlib>=3.9.0",
+    "pandas>=2.2.0",
+    "pyyaml>=6.0.1",
+    "tensorboard>=2.18.0",
+    "h5py>=3.12.0",
+    "pytest>=8.3.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

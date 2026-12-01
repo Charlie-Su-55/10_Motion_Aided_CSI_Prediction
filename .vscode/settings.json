@@ -1,0 +1,21 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "python.terminal.activateEnvironment": true,
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": [
+    "tests"
+  ],
+  "git.path": "G:\\env\\Git\\cmd\\git.exe",
+  "terminal.integrated.env.windows": {
+    "UV_CACHE_DIR": "G:\\env\\uv\\cache",
+    "UV_PYTHON_INSTALL_DIR": "G:\\env\\uv\\python",
+    "TORCH_HOME": "G:\\env\\cache\\torch",
+    "PIP_CACHE_DIR": "G:\\env\\cache\\pip",
+    "MPLCONFIGDIR": "G:\\env\\cache\\matplotlib",
+    "HF_HOME": "G:\\env\\cache\\huggingface",
+    "PATH": "G:\\env\\Git\\cmd;${env:PATH}"
+  },
+  "files.encoding": "utf8",
+  "files.eol": "\n"
+}

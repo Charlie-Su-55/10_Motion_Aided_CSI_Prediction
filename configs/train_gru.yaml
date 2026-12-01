@@ -1,0 +1,28 @@
+# Training config for lightweight CSI-only GRU and Motion-Aided Residual GRU
+seed: 42
+device: "cuda"
+data:
+  dataset_dir: "data/cdl_small"
+  history_length: 8
+  prediction_horizon: 1
+  noisy_history: true
+  history_snr_db: 15.0
+model:
+  name: "motion_gru"
+  input_dim: 256         # 2 * F(=16) * Nt(=8)
+  proj_dim: 64
+  hidden_size: 64
+  num_layers: 1
+  motion_embed_dim: 16
+  residual: true
+training:
+  batch_size: 64
+  max_epochs: 50
+  early_stopping_patience: 8
+  optimizer: "adamw"
+  learning_rate: 1.0e-3
+  weight_decay: 1.0e-4
+  loss: "nmse"
+  eps: 1.0e-8
+output:
+  runs_dir: "runs"

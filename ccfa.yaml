@@ -1,0 +1,30 @@
+version: "0.4.0"
+project:
+  title: "Lightweight Motion-Aided CSI Prediction for Mobile Industrial MISO-OFDM Systems"
+  short_name: "motion-aided-csi-prediction"
+  root: "."
+target_venue:
+  name: "IEEE VTC2027-Fall"
+  year: "2027"
+  mode: "review"
+stage:
+  current: "scaffolded"
+  gate: "not_started"
+  updated_at: "2026-12-01"
+artifacts:
+  manuscript: "paper/main.tex"
+  bibliography: "paper/references.bib"
+  figures: "results/figures/"
+  tables: "results/"
+  experiments: "runs/"
+  reviews: "reviews/"
+  submission: "submission/"
+claims: []
+experiments: []
+reviews: []
+revision_ledger:
+  path: "reviews/revision-ledger.md"
+  status: "not_started"
+submission_checks:
+  path: "submission/checks.md"
+  status: "not_started"

@@ -1,0 +1,49 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Large Datasets & Raw Channel Tensors (kept locally on G:\)
+data/*
+!data/.gitkeep
+*.npz
+*.npy
+*.h5
+*.hdf5
+*.mat
+
+# Training Runs, Checkpoints & TensorBoard Logs
+runs/*
+!runs/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.onnx
+events.out.tfevents.*
+
+# LaTeX Build Artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.toc
+paper/*.lof
+paper/*.lot
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/

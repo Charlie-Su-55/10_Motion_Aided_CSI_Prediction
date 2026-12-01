@@ -1,0 +1,18 @@
+# Level A: Sionna PHY time-varying CDL channel generation config (initial baseline)
+seed: 42
+channel:
+  model: "CDL-C"
+  delay_spread_ns: 300.0
+  carrier_frequency_hz: 3.5e9
+  subcarrier_spacing_hz: 30.0e3
+  num_bs_antennas: 8
+  num_ue_antennas: 1
+  num_subcarriers: 16
+  sampling_period_ms: 1.0
+  trajectory_length: 64
+  speeds_mps: [0.5, 1.0, 2.0, 4.0]
+dataset:
+  num_trajectories_smoke: 200
+  num_trajectories_full: 4000
+  output_dir: "data/cdl_small"
+  dtype: "complex64"
