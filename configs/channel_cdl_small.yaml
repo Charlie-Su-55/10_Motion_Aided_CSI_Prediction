@@ -8,9 +8,11 @@ channel:
   num_bs_antennas: 8
   num_ue_antennas: 1
   num_subcarriers: 16
+  subcarrier_stride: 1
   sampling_period_ms: 1.0
   trajectory_length: 64
   speeds_mps: [0.5, 1.0, 2.0, 4.0]
+  normalize_ofdm_grid: false
 dataset:
   num_trajectories_smoke: 200
   num_trajectories_full: 4000
