@@ -58,30 +58,136 @@ class ComplexARPredictor:
         self.coeffs_by_speed: dict[float, np.ndarray] = {}
 
     @staticmethod
-    def _solve_ridge(h_hist: np.ndarray, h_target: np.ndarray, order: int, ridge_lambda: float) -> np.ndarray:
-        """Fit ``order`` complex scalar AR coefficients via normal equations."""
-        hist = np.asarray(h_hist, dtype=np.complex128)
-        tgt = np.asarray(h_target, dtype=np.complex128)
-        if hist.ndim != 4 or tgt.ndim != 3:
+    def _solve_ridge(
+        h_hist: np.ndarray,
+        h_target: np.ndarray,
+        order: int,
+        ridge_lambda: float,
+        chunk_size: int = 4096,
+    ) -> np.ndarray:
+        """Fit ``order`` complex scalar AR coefficients via chunked normal equations.
+
+        Accumulates ``X^H X`` and ``X^H y`` in mini-chunks so fitting ``AR(8)``
+        on full-scale datasets (e.g. 2800 trajectories x 56 windows = 156k
+        windows) stays below ~100 MiB peak RAM while remaining exact in float64.
+        """
+        if h_hist.ndim != 4 or h_target.ndim != 3:
             raise ValueError(
-                f"Expected h_hist [N, L, F, Nt] and h_target [N, F, Nt], got {hist.shape} and {tgt.shape}"
+                f"Expected h_hist [N, L, F, Nt] and h_target [N, F, Nt], got {h_hist.shape} and {h_target.shape}"
             )
-        if hist.shape[1] < order:
-            raise ValueError(f"History length L={hist.shape[1]} < AR order={order}")
+        if h_hist.shape[1] < order:
+            raise ValueError(f"History length L={h_hist.shape[1]} < AR order={order}")
 
-        # Build lag columns [h(t), h(t-1), ..., h(t-order+1)] flattened over (N, F, Nt)
-        # Shape: [N * F * Nt, order]
-        lags = [hist[:, -1 - k, :, :].reshape(-1) for k in range(order)]
-        X = np.stack(lags, axis=1)
-        y = tgt.reshape(-1)
+        N = h_hist.shape[0]
+        gram = np.zeros((order, order), dtype=np.complex128)
+        rhs = np.zeros((order,), dtype=np.complex128)
 
-        gram = X.conj().T @ X
-        rhs = X.conj().T @ y
+        for start in range(0, N, chunk_size):
+            end = min(start + chunk_size, N)
+            hist_c = np.asarray(h_hist[start:end], dtype=np.complex128)
+            tgt_c = np.asarray(h_target[start:end], dtype=np.complex128)
+            lags = [hist_c[:, -1 - k, :, :].reshape(-1) for k in range(order)]
+            X = np.stack(lags, axis=1)
+            y = tgt_c.reshape(-1)
+            gram += X.conj().T @ X
+            rhs += X.conj().T @ y
+
         # Scale ridge relative to average diagonal power for scale-invariant conditioning
         diag_scale = float(np.real(np.trace(gram)) / max(order, 1))
         reg = ridge_lambda * max(diag_scale, 1e-12) * np.eye(order, dtype=np.complex128)
         coeffs = np.linalg.solve(gram + reg, rhs)
         return coeffs.astype(np.complex128)
+
+    @staticmethod
+    def _solve_ridge_from_trajectories(
+        h_obs_traj: np.ndarray,
+        h_clean_traj: np.ndarray,
+        *,
+        order: int,
+        history_length: int,
+        horizon: int,
+        ridge_lambda: float,
+        traj_chunk: int = 256,
+    ) -> np.ndarray:
+        """Fit ``order`` complex AR coefficients directly from ``[N, T, F, Nt]`` trajectories.
+
+        Computes the exact ``T x T`` temporal cross-correlation matrices in small
+        trajectory chunks (``O(N*T*F*Nt)`` with minimal memory) and extracts the
+        exact ``order x order`` Gram matrix and ``order`` RHS vector in O(T*order^2).
+        """
+        N, T, F, Nt = h_obs_traj.shape
+        t_start_end = history_length - 1
+        t_stop_end = T - horizon  # exclusive upper bound for t_end
+        if t_stop_end <= t_start_end:
+            raise ValueError(f"T={T} too short for L={history_length}, p={horizon}")
+        if order > history_length:
+            raise ValueError(f"AR order={order} exceeds history_length={history_length}")
+
+        # Accumulate exact [T, T] temporal Gram matrices C_oo[t1, t2] = sum h_obs*(t1) h_obs(t2)
+        c_oo = np.zeros((T, T), dtype=np.complex128)
+        c_oc = np.zeros((T, T), dtype=np.complex128)
+        for start in range(0, N, traj_chunk):
+            end = min(start + traj_chunk, N)
+            obs_m = np.transpose(h_obs_traj[start:end], (1, 0, 2, 3)).reshape(T, -1).astype(
+                np.complex128, copy=False
+            )
+            cln_m = np.transpose(h_clean_traj[start:end], (1, 0, 2, 3)).reshape(T, -1).astype(
+                np.complex128, copy=False
+            )
+            obs_conj = np.conj(obs_m)
+            c_oo += obs_conj @ obs_m.T
+            c_oc += obs_conj @ cln_m.T
+
+        gram = np.zeros((order, order), dtype=np.complex128)
+        rhs = np.zeros((order,), dtype=np.complex128)
+        t_ends = np.arange(t_start_end, t_stop_end, dtype=np.int64)
+        for i in range(order):
+            ti = t_ends - i
+            rhs[i] = np.sum(c_oc[ti, t_ends + horizon])
+            for j in range(i, order):
+                val = np.sum(c_oo[ti, t_ends - j])
+                gram[i, j] = val
+                if j != i:
+                    gram[j, i] = np.conj(val)
+
+        diag_scale = float(np.real(np.trace(gram)) / max(order, 1))
+        reg = ridge_lambda * max(diag_scale, 1e-12) * np.eye(order, dtype=np.complex128)
+        return np.linalg.solve(gram + reg, rhs).astype(np.complex128)
+
+    def fit_from_trajectories(
+        self,
+        h_obs_traj: np.ndarray,
+        h_clean_traj: np.ndarray,
+        *,
+        history_length: int,
+        horizon: int,
+        speeds_traj: np.ndarray | None = None,
+    ) -> ComplexARPredictor:
+        """Zero-copy training-split AR(K) fit directly on ``[N_tr, T, F, Nt]``."""
+        self.coeffs_global = self._solve_ridge_from_trajectories(
+            h_obs_traj,
+            h_clean_traj,
+            order=self.order,
+            history_length=history_length,
+            horizon=horizon,
+            ridge_lambda=self.ridge_lambda,
+        )
+        self.coeffs_by_speed = {}
+        if self.speed_conditioned:
+            if speeds_traj is None:
+                raise ValueError("speeds_traj is required when speed_conditioned=True.")
+            spd = np.round(np.asarray(speeds_traj, dtype=np.float64), 4)
+            for v in sorted(float(x) for x in np.unique(spd)):
+                mask = np.isclose(spd, v, atol=1e-4)
+                self.coeffs_by_speed[v] = self._solve_ridge_from_trajectories(
+                    h_obs_traj[mask],
+                    h_clean_traj[mask],
+                    order=self.order,
+                    history_length=history_length,
+                    horizon=horizon,
+                    ridge_lambda=self.ridge_lambda,
+                )
+        return self
 
     def fit(
         self,
@@ -108,14 +214,22 @@ class ComplexARPredictor:
                 )
         return self
 
-    def _apply_coeffs(self, h_hist: np.ndarray, coeffs: np.ndarray) -> np.ndarray:
-        hist = np.asarray(h_hist, dtype=np.complex128)
-        out = np.zeros(
-            (hist.shape[0], hist.shape[2], hist.shape[3]), dtype=np.complex128
-        )
-        for k in range(self.order):
-            out += coeffs[k] * hist[:, -1 - k, :, :]
-        return out.astype(np.complex64)
+    def _apply_coeffs(
+        self,
+        h_hist: np.ndarray,
+        coeffs: np.ndarray,
+        chunk_size: int = 4096,
+    ) -> np.ndarray:
+        N, _, F, Nt = h_hist.shape
+        out = np.empty((N, F, Nt), dtype=np.complex64)
+        for start in range(0, N, chunk_size):
+            end = min(start + chunk_size, N)
+            hist_c = np.asarray(h_hist[start:end], dtype=np.complex128)
+            acc = np.zeros((end - start, F, Nt), dtype=np.complex128)
+            for k in range(self.order):
+                acc += coeffs[k] * hist_c[:, -1 - k, :, :]
+            out[start:end] = acc.astype(np.complex64)
+        return out
 
     def predict(
         self,

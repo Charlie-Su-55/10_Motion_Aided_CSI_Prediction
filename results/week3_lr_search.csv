@@ -1,0 +1,4 @@
+model_name,num_parameters,prediction_horizon,learning_rate,seed,epochs_ran,best_epoch,best_val_nmse_db,test_nmse_db,test_mrt10_rate_bps_hz,test_mrt10_rate_gap_bps_hz,total_train_seconds,peak_vram_mib
+csi_gru,58048,1,0.0003,42,50,49,-15.6269,-15.8514,6.092434,0.045922,371.097,620.65
+csi_gru,58048,1,0.001,42,45,37,-15.5763,-15.8034,6.09203,0.046326,335.096,620.65
+csi_gru,58048,1,0.003,42,50,46,-15.4967,-15.7214,6.09093,0.047426,372.587,620.65

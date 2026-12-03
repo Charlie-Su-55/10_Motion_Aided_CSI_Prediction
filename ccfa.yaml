@@ -8,8 +8,8 @@ target_venue:
   year: "2027"
   mode: "review"
 stage:
-  current: "week2_baselines_verified"
-  gate: "week2_oracle_bound_passed"
+  current: "week3_csi_gru_verified"
+  gate: "week3_baseline_beaten"
   updated_at: "2026-12-03"
 artifacts:
   manuscript: "paper/main.tex"
@@ -21,7 +21,11 @@ artifacts:
   submission: "submission/"
   dataset_spec: "docs/DATASET_SPEC.md"
   week1_validation_summary: "results/week1_validation_summary.json"
+  full_validation_summary: "results/full_validation_summary.json"
   week2_baselines_csv: "results/week2_baselines.csv"
+  full_baselines_csv: "results/full_baselines.csv"
+  week3_lr_search_csv: "results/week3_lr_search.csv"
+  week3_csi_gru_csv: "results/week3_csi_gru_comparison.csv"
 claims: []
 experiments:
   - id: "week1_cdl_smoke_validation"
@@ -40,7 +44,17 @@ experiments:
     figures:
       - "results/figures/week2_baseline_nmse.png"
       - "results/figures/week2_baseline_mrt_rate.png"
-    notes: "Stratified trajectory-ID split (140/32/28), train-only P_H=3.8874 calibration for noisy history & MRT rho; Last CSI, Linear Extrap, AR(2), and AR(2)-Speed verified with Oracle>=Pred pointwise (14/14 pytest passed)."
+    notes: "Stratified trajectory-ID split (140/32/28), train-only P_H=3.8874 calibration for noisy history & MRT rho; Oracle>=Pred pointwise verified."
+  - id: "week3_full_baselines_and_csi_gru"
+    status: "verified"
+    dataset: "data/cdl_full.npz"
+    splits_dir: "data/cdl_full_splits_seed42"
+    results_csv: "results/week3_csi_gru_comparison.csv"
+    lr_search_csv: "results/week3_lr_search.csv"
+    figures:
+      - "results/figures/week3_csi_gru_nmse.png"
+      - "results/figures/week3_csi_gru_mrt_rate.png"
+    notes: "4000 CDL-C trajectories (2800/600/600, P_H=3.4861); closed-form AR(8) & AR(8)-Speed added; csi_gru (58,048 params, lr=3e-4 selected by val NMSE) outperforms Last CSI, AR(2), and AR(8) at p=1/2/4 under 15 dB noisy history (-15.85 / -15.28 / -13.81 dB)."
 reviews: []
 revision_ledger:
   path: "reviews/revision-ledger.md"
