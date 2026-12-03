@@ -41,8 +41,12 @@ from motion_csi.evaluation.beamforming import (
     design_mrt_precoder,
 )
 from motion_csi.evaluation.nmse import compute_nmse
-from motion_csi.models.gru import CSIOnlyGRU
+from motion_csi.models.gru import CSIOnlyGRU, count_trainable_parameters
 from motion_csi.models.linear_ar import ComplexARPredictor, LinearExtrapolationPredictor
+from motion_csi.models.motion_residual_gru import (
+    MotionResidualGRU,
+    build_param_matched_csi_gru,
+)
 from motion_csi.models.persistence import LastCSIPredictor
 from motion_csi.training.losses import DifferentiableDenormalizer
 from motion_csi.training.trainer import VectorizedTrajectorySplit, predict_split_complex
@@ -254,6 +258,9 @@ def evaluate_trained_run(
     snr_db_grid: list[float],
     eval_split: str = "test",
     device_str: str = "auto",
+    method_label: str | None = None,
+    eval_motion_shuffle: bool = False,
+    shuffle_seed: int = 999,
 ) -> list[dict[str, Any]]:
     """Load ``best.pt`` from ``run_dir`` and evaluate on deterministic test/val split."""
     ckpt = torch.load(run_dir / "best.pt", map_location="cpu", weights_only=False)
@@ -268,6 +275,7 @@ def evaluate_trained_run(
     )
 
     m_name = model_cfg.get("model_name", tr_cfg.get("model_name", "csi_gru"))
+    is_motion_model = False
     if m_name in ("csi_gru", "gru_csi_only"):
         model = CSIOnlyGRU(
             input_dim=int(model_cfg["input_dim"]),
@@ -277,9 +285,32 @@ def evaluate_trained_run(
             dropout=float(model_cfg.get("dropout", 0.0)),
             residual=bool(model_cfg.get("residual", True)),
         )
+    elif m_name == "param_matched_csi_gru":
+        model = build_param_matched_csi_gru(
+            input_dim=int(model_cfg["input_dim"]),
+            proj_dim=int(model_cfg["proj_dim"]),
+            hidden_size=int(model_cfg["hidden_size"]),
+            num_layers=int(model_cfg["num_layers"]),
+            dropout=float(model_cfg.get("dropout", 0.0)),
+            residual=bool(model_cfg.get("residual", False)),
+        )
+    elif m_name in ("motion_gru_concat", "motion_gru_film", "motion_gru"):
+        is_motion_model = True
+        fusion = str(model_cfg.get("fusion", "concat" if m_name == "motion_gru_concat" else "film"))
+        model = MotionResidualGRU(
+            input_dim=int(model_cfg["input_dim"]),
+            proj_dim=int(model_cfg["proj_dim"]),
+            hidden_size=int(model_cfg["hidden_size"]),
+            num_layers=int(model_cfg["num_layers"]),
+            motion_embed_dim=int(model_cfg.get("motion_embed_dim", 16)),
+            fusion=fusion,  # type: ignore[arg-type]
+            dropout=float(model_cfg.get("dropout", 0.0)),
+            residual=bool(model_cfg.get("residual", False)),
+        )
     else:
         raise ValueError(f"Unsupported checkpoint model_name: {m_name}")
 
+    n_params = count_trainable_parameters(model)
     model.load_state_dict(ckpt["model_state_dict"])
     model = model.to(device)
     model.eval()
@@ -306,13 +337,14 @@ def evaluate_trained_run(
         device=device,
     )
     denorm = DifferentiableDenormalizer(normalizer, half_dim=eval_buf.half_dim).to(device)
-    h_pred, h_true, speeds = predict_split_complex(model, eval_buf, denorm, batch_size=256)
+    label = method_label if method_label is not None else m_name
 
-    return _evaluate_predictions(
+    h_pred, h_true, speeds = predict_split_complex(model, eval_buf, denorm, batch_size=256)
+    rows = _evaluate_predictions(
         h_pred,
         h_true,
         speeds,
-        method_name=m_name,
+        method_name=label,
         history_mode=history_mode,
         history_snr_db=hist_snr,
         horizon=horizon,
@@ -320,6 +352,36 @@ def evaluate_trained_run(
         train_mean_power=normalizer.train_mean_power,
         split_name=eval_split,
     )
+    for r in rows:
+        r["num_parameters"] = n_params
+        r["residual"] = bool(model_cfg.get("residual", False))
+
+    if eval_motion_shuffle and is_motion_model:
+        h_pred_shuf, h_true_shuf, speeds_shuf = predict_split_complex(
+            model,
+            eval_buf,
+            denorm,
+            batch_size=256,
+            shuffle_speed_seed=shuffle_seed,
+        )
+        shuf_rows = _evaluate_predictions(
+            h_pred_shuf,
+            h_true_shuf,
+            speeds_shuf,
+            method_name=f"{label}_shuffled",
+            history_mode=history_mode,
+            history_snr_db=hist_snr,
+            horizon=horizon,
+            snr_db_grid=snr_db_grid,
+            train_mean_power=normalizer.train_mean_power,
+            split_name=eval_split,
+        )
+        for r in shuf_rows:
+            r["num_parameters"] = n_params
+            r["residual"] = bool(model_cfg.get("residual", False))
+        rows.extend(shuf_rows)
+
+    return rows
 
 
 def _configure_plot_style() -> None:
@@ -356,21 +418,46 @@ def plot_comparison_figures(
         "oracle_csi": ("Oracle CSI (B5)", "#111111", "--", "*"),
         "last_csi": ("Last CSI (B0)", "#D55E00", "-", "o"),
         "linear_extrap": ("Linear Extrap", "#CC79A7", ":", "v"),
-        "ar2": ("AR(2) Global", "#0072B2", "--", "s"),
+        "ar2": ("AR(2) Global", "#7F7F7F", "--", "s"),
         "ar8": ("AR(8) Global (L=8)", "#56B4E9", "-", "D"),
         "ar8_speed": ("AR(8) Speed-Cond.", "#009E73", "-.", "^"),
-        "csi_gru": ("CSI-only GRU (B2)", "#E69F00", "-", "P"),
+        "csi_gru": ("CSI-only GRU", "#E69F00", "-", "P"),
+        "param_matched_csi_gru": ("Param-Matched CSI-GRU (B2)", "#E69F00", "-", "P"),
+        "motion_gru_concat": ("Motion-GRU Concat (B3a)", "#CC79A7", "--", "X"),
+        "motion_gru_film": ("Motion-GRU FiLM (B3b)", "#0072B2", "-", "h"),
+        "motion_gru_film_shuffled": ("Motion-GRU FiLM (Shuffled)", "#D55E00", ":", "x"),
     }
     available = set(df["method"].unique())
 
     # Figure 1: Overall NMSE vs Horizon under noisy_history (and oracle_history if present)
+    has_neural = any(
+        m in available for m in ("csi_gru", "param_matched_csi_gru", "motion_gru_film", "motion_gru_concat")
+    )
     has_oracle_hist = "oracle_history" in set(df["history_mode"].unique())
-    if has_oracle_hist and "csi_gru" not in available:
+    if has_oracle_hist and not has_neural:
         panels = [
             ("oracle_history", "(a) Oracle History (Clean Observations)"),
             ("noisy_history", "(b) Noisy History (SNR = 15 dB, $P_H$-Calibrated)"),
         ]
         methods_nmse = [m for m in ("last_csi", "linear_extrap", "ar2", "ar8", "ar8_speed") if m in available]
+    elif "motion_gru_film" in available:
+        panels = [
+            ("all", "(a) Overall Test NMSE (Noisy Hist. 15 dB)"),
+            ("4.0", "(b) Fast Mobility $v$=4.0 m/s (Noisy Hist. 15 dB)"),
+        ]
+        methods_nmse = [
+            m
+            for m in (
+                "last_csi",
+                "ar8",
+                "ar8_speed",
+                "param_matched_csi_gru",
+                "motion_gru_concat",
+                "motion_gru_film",
+                "motion_gru_film_shuffled",
+            )
+            if m in available
+        ]
     else:
         panels = [
             ("all", "(a) Overall Test NMSE (Noisy Hist. 15 dB)"),
@@ -427,9 +514,23 @@ def plot_comparison_figures(
     plt.close(fig)
 
     # Figure 2: Single-user MRT Rate vs Horizon at SNR_ref = 10 dB (noisy history 15 dB)
-    methods_rate = [
-        m for m in ("oracle_csi", "last_csi", "ar2", "ar8", "ar8_speed", "csi_gru") if m in available
-    ]
+    if "motion_gru_film" in available:
+        methods_rate = [
+            m
+            for m in (
+                "oracle_csi",
+                "last_csi",
+                "ar8",
+                "param_matched_csi_gru",
+                "motion_gru_film",
+                "motion_gru_film_shuffled",
+            )
+            if m in available
+        ]
+    else:
+        methods_rate = [
+            m for m in ("oracle_csi", "last_csi", "ar2", "ar8", "ar8_speed", "csi_gru") if m in available
+        ]
     fig, axes = plt.subplots(1, 2, figsize=(11.4, 4.5), sharey=True)
     for ax, (spd_sel, title) in zip(
         axes,
@@ -492,6 +593,8 @@ def main() -> int:
     parser.add_argument("--splits-dir", type=Path, default=Path("data/cdl_full_splits_seed42"))
     parser.add_argument("--run-dirs", type=Path, nargs="*", default=None)
     parser.add_argument("--baselines-csv", type=Path, default=None, help="Optional baseline CSV to merge with run results.")
+    parser.add_argument("--eval-motion-shuffle", action="store_true", help="Also evaluate Motion-GRU with shuffled trajectory speeds.")
+    parser.add_argument("--shuffle-seed", type=int, default=999)
     parser.add_argument("--history-length", type=int, default=8)
     parser.add_argument("--history-snr-db", type=float, default=15.0)
     parser.add_argument("--split", choices=("val", "test"), default="test")
@@ -527,6 +630,8 @@ def main() -> int:
                     splits_dir=args.splits_dir,
                     snr_db_grid=snr_db_grid,
                     eval_split=args.split,
+                    eval_motion_shuffle=args.eval_motion_shuffle,
+                    shuffle_seed=args.shuffle_seed,
                 )
             )
         df = pd.DataFrame(rows)

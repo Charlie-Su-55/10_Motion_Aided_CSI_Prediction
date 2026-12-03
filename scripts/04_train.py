@@ -29,6 +29,10 @@ from motion_csi.data.splits import load_split_manifest, verify_no_split_overlap
 from motion_csi.evaluation.beamforming import evaluate_mrt_beamforming
 from motion_csi.evaluation.nmse import compute_nmse
 from motion_csi.models.gru import CSIOnlyGRU
+from motion_csi.models.motion_residual_gru import (
+    MotionResidualGRU,
+    build_param_matched_csi_gru,
+)
 from motion_csi.training.losses import DifferentiableDenormalizer
 from motion_csi.training.trainer import (
     TrainConfig,
@@ -72,7 +76,57 @@ def build_model_from_args(
             residual=resolved["residual"],
         )
         return model, resolved
-    raise ValueError(f"Unsupported model '{model_name}'. Week 3 supports 'csi_gru'.")
+
+    if name == "param_matched_csi_gru":
+        resolved = {
+            "model_name": "param_matched_csi_gru",
+            "input_dim": int(model_cfg.get("input_dim", 256)),
+            "proj_dim": int(model_cfg.get("proj_dim", 68)),
+            "hidden_size": int(model_cfg.get("hidden_size", 67)),
+            "num_layers": int(model_cfg.get("num_layers", 1)),
+            "dropout": float(model_cfg.get("dropout", 0.0)),
+            "residual": bool(model_cfg.get("residual", False)),
+        }
+        model = build_param_matched_csi_gru(
+            input_dim=resolved["input_dim"],
+            proj_dim=resolved["proj_dim"],
+            hidden_size=resolved["hidden_size"],
+            num_layers=resolved["num_layers"],
+            dropout=resolved["dropout"],
+            residual=resolved["residual"],
+        )
+        return model, resolved
+
+    if name in ("motion_gru_concat", "motion_gru_film", "motion_gru"):
+        fusion = "concat" if name == "motion_gru_concat" else "film"
+        canonical = "motion_gru_concat" if fusion == "concat" else "motion_gru_film"
+        resolved = {
+            "model_name": canonical,
+            "input_dim": int(model_cfg.get("input_dim", 256)),
+            "proj_dim": int(model_cfg.get("proj_dim", 64)),
+            "hidden_size": int(model_cfg.get("hidden_size", 64)),
+            "num_layers": int(model_cfg.get("num_layers", 1)),
+            "motion_embed_dim": int(model_cfg.get("motion_embed_dim", 16)),
+            "fusion": fusion,
+            "dropout": float(model_cfg.get("dropout", 0.0)),
+            "residual": bool(model_cfg.get("residual", False)),
+        }
+        model = MotionResidualGRU(
+            input_dim=resolved["input_dim"],
+            proj_dim=resolved["proj_dim"],
+            hidden_size=resolved["hidden_size"],
+            num_layers=resolved["num_layers"],
+            motion_embed_dim=resolved["motion_embed_dim"],
+            fusion=fusion,
+            dropout=resolved["dropout"],
+            residual=resolved["residual"],
+        )
+        return model, resolved
+
+    raise ValueError(
+        f"Unsupported model '{model_name}'. Expected one of "
+        "'csi_gru', 'param_matched_csi_gru', 'motion_gru_concat', 'motion_gru_film'."
+    )
 
 
 def main() -> int:
@@ -84,11 +138,14 @@ def main() -> int:
     parser.add_argument("--horizon", type=int, default=None, help="Prediction horizon p (ms).")
     parser.add_argument("--history-length", type=int, default=None)
     parser.add_argument("--lr", type=float, default=None, help="Learning rate override.")
+    parser.add_argument("--min-lr", type=float, default=1e-5, help="Minimum LR for cosine schedule.")
+    parser.add_argument("--scheduler", choices=("cosine", "none"), default="cosine")
     parser.add_argument("--batch-size", type=int, default=None)
     parser.add_argument("--max-epochs", type=int, default=None)
     parser.add_argument("--patience", type=int, default=None)
     parser.add_argument("--proj-dim", type=int, default=None)
     parser.add_argument("--hidden-size", type=int, default=None)
+    parser.add_argument("--motion-embed-dim", type=int, default=None)
     parser.add_argument("--residual", choices=("true", "false"), default=None)
     parser.add_argument("--noisy-history", choices=("true", "false"), default=None)
     parser.add_argument("--history-snr-db", type=float, default=None)
@@ -108,8 +165,14 @@ def main() -> int:
 
     if args.proj_dim is not None:
         model_cfg["proj_dim"] = args.proj_dim
+    elif args.model.strip().lower() == "param_matched_csi_gru":
+        model_cfg["proj_dim"] = 68
     if args.hidden_size is not None:
         model_cfg["hidden_size"] = args.hidden_size
+    elif args.model.strip().lower() == "param_matched_csi_gru":
+        model_cfg["hidden_size"] = 67
+    if args.motion_embed_dim is not None:
+        model_cfg["motion_embed_dim"] = args.motion_embed_dim
     if args.residual is not None:
         model_cfg["residual"] = args.residual == "true"
 
@@ -192,6 +255,8 @@ def main() -> int:
         max_epochs=max_epochs,
         early_stopping_patience=patience,
         learning_rate=lr,
+        min_lr=float(args.min_lr),
+        lr_scheduler=args.scheduler,
         weight_decay=float(tr_cfg.get("weight_decay", 1e-4)),
         grad_clip_norm=1.0,
         loss_eps=float(tr_cfg.get("eps", 1e-8)),

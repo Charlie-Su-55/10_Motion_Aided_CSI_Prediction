@@ -52,6 +52,8 @@ class TrainConfig:
     max_epochs: int = 50
     early_stopping_patience: int = 8
     learning_rate: float = 1.0e-3
+    min_lr: float = 1.0e-5
+    lr_scheduler: str = "cosine"
     weight_decay: float = 1.0e-4
     grad_clip_norm: float = 1.0
     loss_eps: float = 1.0e-8
@@ -190,33 +192,53 @@ def predict_split_complex(
     split_buf: VectorizedTrajectorySplit,
     denorm: DifferentiableDenormalizer,
     batch_size: int = 256,
+    shuffle_speed_seed: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Run deterministic inference on a split and return physical complex ``(H_pred, H_true, speeds)``."""
+    """Run deterministic inference on a split and return physical complex ``(H_pred, H_true, speeds)``.
+
+    When ``shuffle_speed_seed`` is set (motion-shuffle ablation), permutes the
+    trajectory-level ``speeds_norm`` across trajectories before running the
+    model, while returning the true unshuffled ``speeds`` array for per-speed
+    evaluation grouping.
+    """
     model.eval()
     F = split_buf.num_subcarriers
     Nt = split_buf.num_antennas
     half = F * Nt
     total = split_buf.total_windows
 
+    orig_speeds_norm = split_buf.speeds_norm
+    if shuffle_speed_seed is not None:
+        rng = np.random.default_rng(int(shuffle_speed_seed))
+        perm = rng.permutation(split_buf.num_trajectories)
+        # Guarantee a derangement / genuine cross-speed mismatch by avoiding identity permutation
+        if split_buf.num_trajectories > 1 and np.all(perm == np.arange(split_buf.num_trajectories)):
+            perm = np.roll(perm, 1)
+        perm_t = torch.from_numpy(perm).to(device=orig_speeds_norm.device, dtype=torch.long)
+        split_buf.speeds_norm = orig_speeds_norm[perm_t]
+
     pred_c = np.empty((total, F, Nt), dtype=np.complex64)
     true_c = np.empty((total, F, Nt), dtype=np.complex64)
 
-    offset = 0
-    for hist_b, target_phys_b, speed_b in split_buf.iter_batches(batch_size, shuffle=False):
-        out_norm = model(hist_b, speed_b)
-        out_phys = denorm(out_norm)
+    try:
+        offset = 0
+        for hist_b, target_phys_b, speed_b in split_buf.iter_batches(batch_size, shuffle=False):
+            out_norm = model(hist_b, speed_b)
+            out_phys = denorm(out_norm)
 
-        out_np = out_phys.detach().cpu().numpy()
-        tgt_np = target_phys_b.detach().cpu().numpy()
-        bsz = out_np.shape[0]
+            out_np = out_phys.detach().cpu().numpy()
+            tgt_np = target_phys_b.detach().cpu().numpy()
+            bsz = out_np.shape[0]
 
-        pred_c[offset : offset + bsz] = (
-            out_np[:, :half].reshape(bsz, F, Nt) + 1j * out_np[:, half:].reshape(bsz, F, Nt)
-        ).astype(np.complex64)
-        true_c[offset : offset + bsz] = (
-            tgt_np[:, :half].reshape(bsz, F, Nt) + 1j * tgt_np[:, half:].reshape(bsz, F, Nt)
-        ).astype(np.complex64)
-        offset += bsz
+            pred_c[offset : offset + bsz] = (
+                out_np[:, :half].reshape(bsz, F, Nt) + 1j * out_np[:, half:].reshape(bsz, F, Nt)
+            ).astype(np.complex64)
+            true_c[offset : offset + bsz] = (
+                tgt_np[:, :half].reshape(bsz, F, Nt) + 1j * tgt_np[:, half:].reshape(bsz, F, Nt)
+            ).astype(np.complex64)
+            offset += bsz
+    finally:
+        split_buf.speeds_norm = orig_speeds_norm
 
     speeds_rep = np.repeat(split_buf.speeds_np, split_buf.num_windows_per_traj)
     return pred_c, true_c, speeds_rep
@@ -278,6 +300,15 @@ def train_model(
         lr=config.learning_rate,
         weight_decay=config.weight_decay,
     )
+    scheduler = None
+    if config.lr_scheduler == "cosine":
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=max(config.max_epochs, 1),
+            eta_min=config.min_lr,
+        )
+    elif config.lr_scheduler not in ("none", "", None):
+        raise ValueError(f"Unsupported lr_scheduler='{config.lr_scheduler}'. Use 'cosine' or 'none'.")
 
     writer = None
     if config.use_tensorboard:
@@ -326,12 +357,16 @@ def train_model(
 
         train_loss = float(train_loss_sum.item()) / max(train_n, 1)
         low_pow_train = criterion.low_power_sample_count
+        current_lr = float(optimizer.param_groups[0]["lr"])
+        if scheduler is not None:
+            scheduler.step()
 
         val_metrics = _evaluate_epoch_metrics(model, val_buf, denorm, criterion, batch_size=256)
         ep_sec = time.perf_counter() - ep_t0
 
         record = {
             "epoch": epoch,
+            "lr": round(current_lr, 8),
             "train_sample_nmse": round(train_loss, 6),
             "train_low_power_samples": low_pow_train,
             "val_sample_nmse": round(val_metrics["sample_nmse_loss"], 6),

@@ -9,6 +9,10 @@ import torch
 from motion_csi.data.normalization import ChannelNormalizer
 from motion_csi.models.gru import CSIOnlyGRU, count_trainable_parameters
 from motion_csi.models.linear_ar import ComplexARPredictor
+from motion_csi.models.motion_residual_gru import (
+    MotionResidualGRU,
+    build_param_matched_csi_gru,
+)
 from motion_csi.training.losses import DifferentiableDenormalizer, SampleNMSELoss
 
 
@@ -94,3 +98,53 @@ def test_chunked_ar8_matches_exact_normal_equations() -> None:
     np.testing.assert_allclose(ar8.coeffs_global, true_a, atol=1e-4)
     pred = ar8.predict(h_hist)
     np.testing.assert_allclose(pred, h_tgt, atol=1e-4)
+
+
+@pytest.mark.parametrize("fusion", ["concat", "film"])
+@pytest.mark.parametrize("residual", [False, True])
+def test_motion_gru_shapes_param_matching_and_gradients(fusion: str, residual: bool) -> None:
+    torch.manual_seed(42)
+    motion_model = MotionResidualGRU(
+        input_dim=256,
+        proj_dim=64,
+        hidden_size=64,
+        num_layers=1,
+        motion_embed_dim=16,
+        fusion=fusion,  # type: ignore[arg-type]
+        residual=residual,
+    )
+    matched_csi = build_param_matched_csi_gru(residual=residual)
+
+    n_motion = count_trainable_parameters(motion_model)
+    n_matched = count_trainable_parameters(matched_csi)
+    rel_diff = abs(n_motion - n_matched) / max(n_motion, 1)
+    assert rel_diff <= 0.05, f"Parameter gap exceeds 5%: motion={n_motion}, matched={n_matched} ({rel_diff:.2%})"
+
+    x = torch.randn(16, 8, 256)
+    speed = torch.randn(16)
+    target = torch.randn(16, 256)
+
+    # For FiLM, run one optimizer step first so zero-initialized film layers receive gradients and become speed-sensitive
+    opt = torch.optim.AdamW(motion_model.parameters(), lr=1e-2)
+    loss_fn = SampleNMSELoss(eps=1e-8)
+
+    out1 = motion_model(x, speed)
+    assert out1.shape == (16, 256) and torch.isfinite(out1).all()
+    loss1 = loss_fn(out1, target)
+    loss1.backward()
+
+    # Check gradients flow into core GRU + out_head + FiLM/concat path
+    for name, p in motion_model.named_parameters():
+        assert p.grad is not None and torch.isfinite(p.grad).all(), f"Bad grad on {name}"
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+
+    # After 1 update step, ALL parameters (including motion_mlp) must have non-zero grad and output must depend on speed
+    out2 = motion_model(x, speed)
+    out2_diff_speed = motion_model(x, speed + 2.5)
+    assert float((out2 - out2_diff_speed).abs().max().item()) > 1e-6, (
+        f"Expected MotionResidualGRU({fusion}) output to respond to scalar speed."
+    )
+    loss_fn(out2, target).backward()
+    for name, p in motion_model.named_parameters():
+        assert p.grad is not None and float(p.grad.abs().sum().item()) > 0.0, f"Zero grad on {name}"

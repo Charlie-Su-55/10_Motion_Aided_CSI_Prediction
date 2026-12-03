@@ -1,0 +1,7 @@
+model,residual,num_parameters,horizon_ms,epochs_ran,best_epoch,best_val_nmse_db,test_nmse_db,test_mrt10_rate_bps_hz,test_mrt10_rate_gap_bps_hz,total_train_seconds
+csi_gru,True,58048,1,80,80,-15.676,-15.9061,6.092666,0.04569,150.866
+csi_gru,True,58048,2,80,80,-15.1594,-15.387,6.08646,0.051109,145.401
+csi_gru,True,58048,4,80,79,-13.9002,-14.106,6.068597,0.067408,145.716
+csi_gru,False,58048,1,80,80,-26.7997,-26.9941,6.135101,0.003255,150.771
+csi_gru,False,58048,2,80,80,-23.7445,-23.8886,6.131271,0.006298,144.805
+csi_gru,False,58048,4,80,79,-18.7282,-18.8786,6.116932,0.019073,137.735

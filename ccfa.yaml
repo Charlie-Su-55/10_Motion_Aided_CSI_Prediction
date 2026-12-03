@@ -8,8 +8,8 @@ target_venue:
   year: "2027"
   mode: "review"
 stage:
-  current: "week3_csi_gru_verified"
-  gate: "week3_baseline_beaten"
+  current: "week4_motion_gru_verified"
+  gate: "week4_conditional_go"
   updated_at: "2026-12-03"
 artifacts:
   manuscript: "paper/main.tex"
@@ -26,6 +26,8 @@ artifacts:
   full_baselines_csv: "results/full_baselines.csv"
   week3_lr_search_csv: "results/week3_lr_search.csv"
   week3_csi_gru_csv: "results/week3_csi_gru_comparison.csv"
+  week4_residual_ablation_csv: "results/week4_residual_ablation.csv"
+  week4_comparison_csv: "results/week4_comparison.csv"
 claims: []
 experiments:
   - id: "week1_cdl_smoke_validation"
@@ -54,7 +56,17 @@ experiments:
     figures:
       - "results/figures/week3_csi_gru_nmse.png"
       - "results/figures/week3_csi_gru_mrt_rate.png"
-    notes: "4000 CDL-C trajectories (2800/600/600, P_H=3.4861); closed-form AR(8) & AR(8)-Speed added; csi_gru (58,048 params, lr=3e-4 selected by val NMSE) outperforms Last CSI, AR(2), and AR(8) at p=1/2/4 under 15 dB noisy history (-15.85 / -15.28 / -13.81 dB)."
+    notes: "4000 CDL-C trajectories (2800/600/600, P_H=3.4861); closed-form AR(8) & AR(8)-Speed added; csi_gru (58,048 params, residual=True) beat Last CSI, AR(2), and AR(8)."
+  - id: "week4_residual_ablation_and_motion_gru"
+    status: "verified"
+    dataset: "data/cdl_full.npz"
+    splits_dir: "data/cdl_full_splits_seed42"
+    results_csv: "results/week4_comparison.csv"
+    residual_ablation_csv: "results/week4_residual_ablation.csv"
+    figures:
+      - "results/figures/week4_nmse.png"
+      - "results/figures/week4_mrt_rate.png"
+    notes: "Direct prediction (residual=False) shattered the -16.25 dB orthogonal white-noise floor by +4.77 to +11.09 dB (-26.99/-23.89/-18.88 dB). Parameter-matched (<0.45%): motion_gru_film (62,704 params) beat param_matched_csi_gru (62,421 params) in 12/12 (speed,horizon) cells (+0.38/+0.31/+0.27 dB overall; +0.62 to +1.24 dB at 0.5 m/s), while motion_gru_concat (62,448 params) yielded ~0 dB. Motion-shuffle collapsed motion_gru_film by 7.82-8.35 dB. Conditional Go to Week 5 lower-SNR & L=4 stress tests."
 reviews: []
 revision_ledger:
   path: "reviews/revision-ledger.md"
