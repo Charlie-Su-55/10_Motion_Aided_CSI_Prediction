@@ -24,7 +24,7 @@ Configuration source: [`configs/channel_cdl_small.yaml`](../configs/channel_cdl_
 | Link direction | `downlink` | Fixed BS (TX) to moving UE (RX) |
 | Carrier frequency $f_c$ | `3.5 GHz` | Wavelength $\lambda_0 \approx 8.566\,\text{cm}$ |
 | Subcarrier spacing $\Delta f$ | `30 kHz` | 5G NR numerology $\mu = 1$ |
-| Selected subcarriers $F$ | `16` (`subcarrier_stride = 1`) | Baseband grid $[-8, \dots, +7] \times 30\,\text{kHz}$ (450 kHz span) |
+| Selected subcarriers $F$ | `16` (`subcarrier_stride = 1`, **frozen**) | Baseband grid $[-8, \dots, +7] \times 30\,\text{kHz}$ (450 kHz span) |
 | RMS delay spread $\tau_{\text{rms}}$ | `300 ns` | `normalize_delays = True` |
 | BS antenna array ($N_t$) | `8`-element horizontal ULA (`1 x 8`) | Single vertical pol., `38.901` element pattern |
 | UE antenna array ($N_r$) | `1` antenna (`1 x 1`) | Single vertical pol., `omni` pattern |
@@ -86,11 +86,13 @@ Observed properties:
 - Temporal autocorrelation vs. lag and Last-CSI aging NMSE: [`results/figures/temporal_correlation.png`](../results/figures/temporal_correlation.png)
 - Single complex trajectory ($\text{Re}(h), \text{Im}(h), |h|$) and multi-speed fading comparison: [`results/figures/single_trajectory_csi.png`](../results/figures/single_trajectory_csi.png)
 
-## 6. Split and Anti-Leakage Protocol (Week 2+)
+## 6. Split, Calibration, and Anti-Leakage Protocol (Week 2+)
 
-1. Split train/validation/test strictly by **`trajectory_id`** (stratified by `speed`) **before** extracting sliding windows $(H[t-L+1:t+1], m[t-L+1:t+1]) \to H[t+p]$.
-2. Never overlap trajectory IDs across splits; never pre-materialize duplicated overlapping windows to disk.
-3. Compute mean/variance normalization parameters exclusively on the training split and apply them unchanged to validation and test splits.
+1. **Frozen frequency grid (`subcarrier_stride = 1`)**: Level A freezes `16` contiguous subcarriers at `30 kHz` SCS (`450 kHz` span, edge-to-edge correlation `0.9796`). Changing to `subcarrier_stride = 12` (`5.4 MHz` wideband RB-level span $\approx 8 \times B_c$) would introduce $\sim 128+$ uncorrelated real frequency-antenna degrees of freedom and create a rank-64 compression bottleneck inside the planned global `Linear(256, 64) -> GRU(64)` architecture, while temporal Doppler statistics ($f_D = v f_c / c$) are invariant to stride. Wideband `stride = 12` requires a per-subcarrier shared sequence architecture and is deferred outside the VTC Level A baseline.
+2. **Strict trajectory-ID split**: [`scripts/03_make_splits.py`](../scripts/03_make_splits.py) (`src/motion_csi/data/splits.py`) stratifies by `speed` and partitions unique `trajectory_id` values (`70% / 15% / 15%`; on `cdl_smoke.npz`: `140` train / `32` val / `28` test, i.e., `35 / 8 / 7` per speed) **before** dynamic sliding-window extraction (`CSISequenceDataset`).
+3. **Training-split-only statistics and $P_H$ calibration**: [`src/motion_csi/data/normalization.py`](../src/motion_csi/data/normalization.py) fits `mean_real`, `std_real`, `mean_imag`, `std_imag`, `speed_mean`, `speed_std`, and average element power $P_H = \mathbb{E}_{\text{train}}[|h|^2]$ (`3.8874` on `cdl_smoke` seed `42` train split) strictly on training trajectories:
+   - **Noisy-history AWGN variance**: $\sigma_w^2 = P_H / 10^{\mathrm{SNR}_{\text{hist}}/10}$, applied **only** to observed history windows (targets remain noiseless future ground truth).
+   - **MRT beamforming SNR scaling**: $\rho = 10^{\mathrm{SNR}_{\text{ref}}/10} / P_H$, yielding $\mathbb{E}[\mathrm{SNR}_{\text{eff, oracle}}] = N_t \cdot 10^{\mathrm{SNR}_{\text{ref}}/10}$ and guaranteeing $\mathrm{Rate}_{\text{oracle}} \ge \mathrm{Rate}_{\text{pred}}$ pointwise within numerical tolerance (`1e-6`).
 4. No predictor may access future motion states, future CSI, or internal Sionna ray/path parameters.
 
 ## 7. Reproducibility Commands
@@ -102,6 +104,12 @@ G:\10_Motion_Aided_CSI_Prediction\.venv\Scripts\python.exe scripts/01_generate_c
 # 2. Validate physical continuity and regenerate figures + JSON summary
 G:\10_Motion_Aided_CSI_Prediction\.venv\Scripts\python.exe scripts/02_validate_sequences.py --data data/cdl_smoke.npz
 
-# 3. Run unit & Go/No-Go gate tests
+# 3. Create stratified trajectory-ID splits and fit training-only normalizer
+G:\10_Motion_Aided_CSI_Prediction\.venv\Scripts\python.exe scripts/03_make_splits.py --data data/cdl_smoke.npz --seed 42
+
+# 4. Evaluate Week 2 non-learning baselines (Last CSI, Linear Extrap, AR(2), Oracle CSI)
+G:\10_Motion_Aided_CSI_Prediction\.venv\Scripts\python.exe scripts/05_evaluate.py --mode baselines --data data/cdl_smoke.npz --splits-dir data/cdl_smoke_splits_seed42
+
+# 5. Run full unit, anti-leakage, and MRT Oracle bound pytest suite
 G:\10_Motion_Aided_CSI_Prediction\.venv\Scripts\python.exe -m pytest
 ```

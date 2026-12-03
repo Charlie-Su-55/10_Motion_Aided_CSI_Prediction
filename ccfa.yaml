@@ -8,9 +8,9 @@ target_venue:
   year: "2027"
   mode: "review"
 stage:
-  current: "week1_channel_validated"
-  gate: "week1_go_passed"
-  updated_at: "2026-12-02"
+  current: "week2_baselines_verified"
+  gate: "week2_oracle_bound_passed"
+  updated_at: "2026-12-03"
 artifacts:
   manuscript: "paper/main.tex"
   bibliography: "paper/references.bib"
@@ -21,6 +21,7 @@ artifacts:
   submission: "submission/"
   dataset_spec: "docs/DATASET_SPEC.md"
   week1_validation_summary: "results/week1_validation_summary.json"
+  week2_baselines_csv: "results/week2_baselines.csv"
 claims: []
 experiments:
   - id: "week1_cdl_smoke_validation"
@@ -30,7 +31,16 @@ experiments:
     figures:
       - "results/figures/temporal_correlation.png"
       - "results/figures/single_trajectory_csi.png"
-    notes: "200 CDL-C trajectories (0.5/1/2/4 m/s, 50 each) generated on RTX 4060 in 1.13s; 7/7 pytest passed."
+    notes: "200 CDL-C trajectories (0.5/1/2/4 m/s, 50 each) generated on RTX 4060 in 1.13s; subcarrier_stride=1 frozen."
+  - id: "week2_nonlearning_baselines"
+    status: "verified"
+    dataset: "data/cdl_smoke.npz"
+    splits_dir: "data/cdl_smoke_splits_seed42"
+    results_csv: "results/week2_baselines.csv"
+    figures:
+      - "results/figures/week2_baseline_nmse.png"
+      - "results/figures/week2_baseline_mrt_rate.png"
+    notes: "Stratified trajectory-ID split (140/32/28), train-only P_H=3.8874 calibration for noisy history & MRT rho; Last CSI, Linear Extrap, AR(2), and AR(2)-Speed verified with Oracle>=Pred pointwise (14/14 pytest passed)."
 reviews: []
 revision_ledger:
   path: "reviews/revision-ledger.md"

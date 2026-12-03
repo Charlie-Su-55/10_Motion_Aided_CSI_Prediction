@@ -329,7 +329,9 @@ def plot_temporal_correlation(
     lag_ms = np.arange(max_lag + 1) * dt_ms
     speed_entries = list(summary["per_speed"].values())
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.4), gridspec_kw={"width_ratios": [1.35, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(11.8, 5.0), gridspec_kw={"width_ratios": [1.35, 1.0]}
+    )
 
     # Panel A: Temporal autocorrelation |R(Delta)| vs lag (ms)
     for idx, entry in enumerate(speed_entries):
@@ -378,7 +380,15 @@ def plot_temporal_correlation(
     ax1.set_ylabel("Normalized autocorrelation $|R(\\Delta t)|$")
     ax1.set_xlim(0, max_lag * dt_ms)
     ax1.set_ylim(0.0, 1.04)
-    ax1.legend(loc="lower left", frameon=True, framealpha=0.95, fontsize=8.0)
+    # Place legend below panel (a) so the v=4.0 m/s first-zero valley around 8-9 ms is never occluded
+    ax1.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.18),
+        ncol=2,
+        frameon=True,
+        framealpha=0.95,
+        fontsize=8.2,
+    )
 
     # Panel B: Last-CSI aging NMSE (dB) vs prediction horizon
     horizons = np.array([1, 2, 4], dtype=np.float64)
@@ -401,9 +411,16 @@ def plot_temporal_correlation(
     ax2.set_xlabel("Prediction horizon $p$ (ms)")
     ax2.set_ylabel("Last-CSI NMSE (dB)")
     ax2.set_xticks(horizons * dt_ms)
-    ax2.legend(loc="lower right", frameon=True, framealpha=0.92)
+    ax2.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.18),
+        ncol=2,
+        frameon=True,
+        framealpha=0.95,
+        fontsize=8.4,
+    )
 
-    fig.tight_layout()
+    fig.tight_layout(rect=(0.0, 0.14, 1.0, 1.0))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, bbox_inches="tight")
     plt.close(fig)
