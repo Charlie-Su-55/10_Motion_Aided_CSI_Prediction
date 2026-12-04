@@ -8,8 +8,8 @@ target_venue:
   year: "2027"
   mode: "review"
 stage:
-  current: "week5_stress_and_robustness_verified"
-  gate: "week5_stress_complete"
+  current: "week6_frozen_results"
+  gate: "week6_tables_frozen"
   updated_at: "2026-12-04"
 artifacts:
   manuscript: "paper/main.tex"
@@ -22,6 +22,7 @@ artifacts:
   dataset_spec: "docs/DATASET_SPEC.md"
   week1_validation_summary: "results/week1_validation_summary.json"
   full_validation_summary: "results/full_validation_summary.json"
+  cdl_a_validation_summary: "results/cdl_a_validation_summary.json"
   week2_baselines_csv: "results/week2_baselines.csv"
   full_baselines_csv: "results/full_baselines.csv"
   week3_lr_search_csv: "results/week3_lr_search.csv"
@@ -29,6 +30,10 @@ artifacts:
   week4_residual_ablation_csv: "results/week4_residual_ablation.csv"
   week4_comparison_csv: "results/week4_comparison.csv"
   week5_stress_metrics_csv: "results/week5_stress_metrics.csv"
+  week6_multiseed_csv: "results/week6_multiseed.csv"
+  week6_generalization_csv: "results/week6_generalization.csv"
+  week6_complexity_csv: "results/week6_complexity.csv"
+  frozen_paper_tables: "results/frozen_paper_tables.md"
 claims: []
 experiments:
   - id: "week1_cdl_smoke_validation"
@@ -77,7 +82,21 @@ experiments:
       - "results/figures/nmse_vs_hist_snr.png"
       - "results/figures/rate_vs_horizon_low_snr.png"
       - "results/figures/speed_noise_robustness.png"
-    notes: "Fixed architectures (motion_gru_film 62,704 vs param_matched_csi_gru 62,421, residual=False). (1) Low history SNR 0/5/10/15 dB (L=8, p=1/2/4): FiLM beats param-matched CSI-GRU in all 12/12 cells (up to +0.39 dB overall at 0 dB, +0.98 to +1.24 dB at 0.5 m/s) and beats AR(8) by >9.8 dB & +0.49 bps/Hz at 0 dB p=4. (2) Short window L=8->4->2 at 5 dB p=4: FiLM gain amplifies 7.4x from +0.13 dB (L=8) to +0.45 dB (L=4) to +1.00 dB (L=2, cutting 15.2% of MRT rate gap). (3) Speed telemetry noise (+/-10/20/30% uniform & Gaussian, 5 MC seeds): tolerates ~+/-10% uniform error before crossing CSI-only, degrading smoothly well above shuffle."
+    notes: "Low-SNR 0/5/10/15 dB stress tests, L=2/4/8 short-window ablation, and +/-10/20/30% speed telemetry robustness verified."
+  - id: "week6_multiseed_generalization_and_complexity"
+    status: "verified"
+    datasets:
+      - "data/cdl_full.npz"
+      - "data/cdl_a_test.npz"
+    results_csvs:
+      - "results/week6_multiseed.csv"
+      - "results/week6_generalization.csv"
+      - "results/week6_complexity.csv"
+    frozen_tables: "results/frozen_paper_tables.md"
+    figures:
+      - "results/figures/fig_window_ablation.png"
+      - "results/figures/fig_generalization_heldout_cdla.png"
+    notes: "3-seed (42/43/44) mean+/-std verified across 10/10 regimes (L=2 5dB p=4: +1.01 dB, std<=0.02 dB). Strict zero-shot CDL-C->CDL-A: FiLM beats PM-CSI-GRU by +0.42 to +1.01 dB in all 4/4 regimes. Held-out discrete speed: honest limitation documented (FiLM overfits 3 discrete speeds, especially on 2x extrapolation). Sub-millisecond batch=1 latency on CPU (0.61 ms) and RTX 4060 GPU (0.50 ms E2E, 17.5 MiB VRAM)."
 reviews: []
 revision_ledger:
   path: "reviews/revision-ledger.md"

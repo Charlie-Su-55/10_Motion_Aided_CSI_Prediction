@@ -1,0 +1,20 @@
+# Independent Level A CDL-A zero-shot domain-shift test set (Week 6)
+seed: 2027
+channel:
+  model: "CDL-A"
+  delay_spread_ns: 300.0
+  carrier_frequency_hz: 3.5e9
+  subcarrier_spacing_hz: 30.0e3
+  num_bs_antennas: 8
+  num_ue_antennas: 1
+  num_subcarriers: 16
+  subcarrier_stride: 1
+  sampling_period_ms: 1.0
+  trajectory_length: 64
+  speeds_mps: [0.5, 1.0, 2.0, 4.0]
+  normalize_ofdm_grid: false
+dataset:
+  num_trajectories_smoke: 600
+  num_trajectories_full: 600
+  output_dir: "data"
+  dtype: "complex64"
