@@ -164,3 +164,32 @@ def test_relative_speed_perturbation_bounds_and_determinism() -> None:
     g = perturb_speeds_relative(speeds, mode="gaussian", rel_level=0.30, seed=7)
     assert np.all(g >= 0.0)
     assert not np.allclose(g, speeds)
+
+
+def test_bounded_film_parameter_count_and_extrapolation_stability() -> None:
+    torch.manual_seed(42)
+    unbounded = MotionResidualGRU(fusion="film", residual=False, bounded_film=False)
+    bounded = MotionResidualGRU(fusion="film", residual=False, bounded_film=True)
+
+    # Zero extra trainable parameters
+    assert count_trainable_parameters(bounded) == count_trainable_parameters(unbounded) == 62_704
+
+    # Give film layers non-zero weights so modulation is active
+    with torch.no_grad():
+        for layer in (bounded.film_in, bounded.film_out):
+            assert layer is not None
+            layer.weight.fill_(0.5)
+            layer.bias.zero_()
+
+    x = torch.randn(8, 8, 256)
+    extreme_speed = torch.full((8,), 10.0)
+    out = bounded(x, extreme_speed)
+    assert out.shape == (8, 256)
+    assert torch.isfinite(out).all()
+    assert float(out.abs().max().item()) < 50.0
+
+    # Verify gradients flow cleanly through tanh-bounded FiLM
+    loss = out.pow(2).mean()
+    loss.backward()
+    for name, p in bounded.named_parameters():
+        assert p.grad is not None and torch.isfinite(p.grad).all(), f"Bad grad on {name}"

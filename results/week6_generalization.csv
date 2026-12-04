@@ -59,3 +59,11 @@ cross_profile_cdl_a_zeroshot,CDL-A zero-shot (all speeds),L2_snr5,2,5.0,4,last_c
 cross_profile_cdl_a_zeroshot,CDL-A zero-shot (all speeds),L2_snr5,2,5.0,4,ar2,4,600,3.486119,0.356075,-4.4846,5.61241,5.935842,0.323432,0.806955,0.0
 cross_profile_cdl_a_zeroshot,CDL-A zero-shot (all speeds),L2_snr5,2,5.0,4,param_matched_csi_gru,62421,600,3.486119,0.128813,-8.9009,5.857527,5.935842,0.078316,0.946749,0.0797
 cross_profile_cdl_a_zeroshot,CDL-A zero-shot (all speeds),L2_snr5,2,5.0,4,motion_gru_film,62704,600,3.486119,0.102018,-9.9142,5.852659,5.935842,0.083184,0.945179,0.1084
+heldout_interp_2p0,CDL-C unseen v=2.0 m/s,L8_snr15,8,15.0,4,param_matched_csi_gru_cont,62421,1000,3.416279,0.010704,-19.7046,6.074628,6.090384,0.015756,0.988878,0.0
+heldout_interp_2p0,CDL-C unseen v=2.0 m/s,L8_snr15,8,15.0,4,motion_gru_film_bounded_cont,62704,1000,3.416279,0.00928,-20.3246,6.075619,6.090384,0.014766,0.989565,0.0
+heldout_interp_2p0,CDL-C unseen v=2.0 m/s,L2_snr5,2,5.0,4,param_matched_csi_gru_cont,62421,1000,3.416279,0.089113,-10.5006,5.987074,6.087198,0.100124,0.93311,0.0
+heldout_interp_2p0,CDL-C unseen v=2.0 m/s,L2_snr5,2,5.0,4,motion_gru_film_bounded_cont,62704,1000,3.416279,0.084731,-10.7196,5.990355,6.087198,0.096843,0.935188,0.0
+heldout_extrap_4p0,CDL-C unseen v=4.0 m/s,L8_snr15,8,15.0,4,param_matched_csi_gru_cont,62421,1000,3.470856,0.136462,-8.6499,5.974125,6.096339,0.122214,0.91927,0.0
+heldout_extrap_4p0,CDL-C unseen v=4.0 m/s,L8_snr15,8,15.0,4,motion_gru_film_bounded_cont,62704,1000,3.470856,0.224349,-6.4908,5.793042,6.096339,0.303297,0.819074,0.0
+heldout_extrap_4p0,CDL-C unseen v=4.0 m/s,L2_snr5,2,5.0,4,param_matched_csi_gru_cont,62421,1000,3.470856,0.302174,-5.1974,5.799934,6.099138,0.299204,0.822116,0.0
+heldout_extrap_4p0,CDL-C unseen v=4.0 m/s,L2_snr5,2,5.0,4,motion_gru_film_bounded_cont,62704,1000,3.470856,0.629302,-2.0114,5.14579,6.099138,0.953347,0.56262,0.0

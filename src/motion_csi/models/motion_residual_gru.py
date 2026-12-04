@@ -38,6 +38,7 @@ class MotionResidualGRU(nn.Module):
         fusion: Literal["concat", "film"] = "film",
         dropout: float = 0.0,
         residual: bool = False,
+        bounded_film: bool = False,
     ) -> None:
         super().__init__()
         if fusion not in ("concat", "film"):
@@ -52,6 +53,7 @@ class MotionResidualGRU(nn.Module):
         self.motion_embed_dim = int(motion_embed_dim)
         self.fusion = fusion
         self.residual = bool(residual)
+        self.bounded_film = bool(bounded_film)
 
         self.in_proj = nn.Linear(self.input_dim, self.proj_dim)
         gru_dropout = float(dropout) if self.num_layers > 1 else 0.0
@@ -118,10 +120,16 @@ class MotionResidualGRU(nn.Module):
         if self.fusion == "film":
             assert self.film_in is not None and self.film_out is not None
             gamma_in, beta_in = self.film_in(motion_emb).chunk(2, dim=-1)  # [B, proj_dim]
+            if self.bounded_film:
+                gamma_in = torch.tanh(gamma_in)
+                beta_in = torch.tanh(beta_in)
             proj = proj * (1.0 + gamma_in.unsqueeze(1)) + beta_in.unsqueeze(1)
             gru_out, _ = self.gru(proj)  # [B, L, hidden_size]
             feat = gru_out[:, -1, :]  # [B, hidden_size]
             gamma_out, beta_out = self.film_out(motion_emb).chunk(2, dim=-1)
+            if self.bounded_film:
+                gamma_out = torch.tanh(gamma_out)
+                beta_out = torch.tanh(beta_out)
             feat_mod = feat * (1.0 + gamma_out) + beta_out
             out = self.out_head(feat_mod)
         else:

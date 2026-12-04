@@ -43,14 +43,17 @@ def test_analytical_complexity_and_latency_profiler() -> None:
     assert c_film["macs"] < c_pm["macs"]
 
     ar_lat = benchmark_ar_cpu_latency(order=8, warmup_iters=5, timed_iters=20)
+    assert ar_lat["cpu_pure_ms_median"] > 0.0
     assert ar_lat["cpu_pure_ms_mean"] > 0.0
+    assert ar_lat["cpu_pure_ms_p95"] >= ar_lat["cpu_pure_ms_median"]
 
     film_lat = benchmark_torch_model_latency(
-        film_gru, history_length=8, warmup_iters=5, timed_iters=20, measure_gpu=True
+        film_gru, history_length=8, warmup_iters=10, timed_iters=40, measure_gpu=True
     )
-    assert film_lat["cpu_pure_ms_mean"] > 0.0
-    assert film_lat["gpu_pure_ms_mean"] > 0.0
-    assert film_lat["gpu_e2e_ms_mean"] > 0.0
+    assert film_lat["cpu_pure_ms_median"] > 0.0
+    assert film_lat["gpu_pure_ms_median"] > 0.0
+    assert film_lat["gpu_e2e_ms_median"] > 0.0
+    assert film_lat["gpu_e2e_ms_p95"] >= film_lat["gpu_e2e_ms_median"]
     assert film_lat["gpu_peak_vram_mib"] > 0.0
 
 
@@ -106,3 +109,20 @@ def test_week6_frozen_artifacts_present_and_valid() -> None:
     assert len(sum_df) == 20
     assert sum_df["nmse_db"].notna().all()
     assert sum_df["nmse_db_std"].notna().all()
+
+    # Physical consistency check on frozen complexity benchmark (GPU E2E >= GPU Pure)
+    comp_df = pd.read_csv(REPO_ROOT / "results" / "week6_complexity.csv")
+    gpu_rows = comp_df[comp_df["gpu_pure_ms_median"].notna()]
+    assert len(gpu_rows) >= 6
+    assert (gpu_rows["gpu_e2e_ms_median"] >= gpu_rows["gpu_pure_ms_median"]).all(), (
+        "GPU E2E median latency must be >= GPU Pure median latency"
+    )
+    assert (gpu_rows["gpu_e2e_ms_mean"] >= gpu_rows["gpu_pure_ms_mean"]).all(), (
+        "GPU E2E mean latency must be >= GPU Pure mean latency"
+    )
+
+    # Bounded FiLM + continuous-speed remediation rows present in generalization CSV
+    gen_df = pd.read_csv(REPO_ROOT / "results" / "week6_generalization.csv")
+    cont_film = gen_df[gen_df["method"] == "motion_gru_film_bounded_cont"]
+    assert len(cont_film) == 4
+    assert cont_film["nmse_db"].notna().all()

@@ -47,6 +47,15 @@ All numbers below are programmatically generated from verified CSV artifacts und
 | `cross_profile_cdl_a_zeroshot` | `L2_snr5` | 2 | -4.23 | -6.72 | -12.59 | -13.43 | `+0.84` | 5.8937 / 5.8937 (5.9351) |
 | `cross_profile_cdl_a_zeroshot` | `L2_snr5` | 4 | -2.66 | -4.48 | -8.90 | -9.91 | `+1.01` | 5.8575 / 5.8527 (5.9358) |
 
+### Table III-B. Held-Out Speed Remediation: Discrete Unbounded FiLM vs. Continuous-Speed Bounded (`tanh`) FiLM (`p = 4 ms`, `62,704` params)
+
+| Suite | Regime | PM CSI-GRU (Disc.) | Unbounded FiLM (Disc.) | PM CSI-GRU (Cont.) | **Bounded FiLM (Cont.)** | Cure Gain vs. Unbounded | Bounded FiLM vs. PM (Cont.) | MRT Rate: PM (Cont.) / Bounded FiLM (Oracle) |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `heldout_interp_2p0` | `L8_snr15` | -17.27 | -15.55 | -19.70 | **-20.32** | `+4.78 dB` | `+0.62 dB` | 6.0746 / 6.0756 (6.0904) |
+| `heldout_interp_2p0` | `L2_snr5` | -10.21 | -9.15 | -10.50 | **-10.72** | `+1.57 dB` | `+0.22 dB` | 5.9871 / 5.9904 (6.0872) |
+| `heldout_extrap_4p0` | `L8_snr15` | -7.09 | 2.21 | -8.65 | **-6.49** | `+8.70 dB` | `-2.16 dB` | 5.9741 / 5.7930 (6.0963) |
+| `heldout_extrap_4p0` | `L2_snr5` | -4.51 | -2.66 | -5.20 | **-2.01** | `-0.65 dB` | `-3.19 dB` | 5.7999 / 5.1458 (6.0991) |
+
 ## Table IV. Architecture & Motion-Use Ablations (`L = 8`, `SNR = 15 dB`, `seed = 42`)
 
 | Variant | Params | $p=1$ NMSE (dB) | $p=2$ NMSE (dB) | $p=4$ NMSE (dB) | Notes |
@@ -58,11 +67,11 @@ All numbers below are programmatically generated from verified CSV artifacts und
 | **Motion-GRU FiLM (Direct)** | 62,704 | -27.39 | -24.35 | -19.38 | Multiplicative speed gating |
 | Motion-GRU FiLM (Motion-Shuffled) | 62,704 | -19.57 | -16.19 | -11.03 | -7.82 to -8.35 dB collapse proves speed use |
 
-## Table V. Model Complexity & Single-Sample (`batch = 1`) Inference Latency (`L = 8`)
+## Table V. Model Complexity & Single-Sample (`batch = 1`) Inference Latency (`L = 8`, 300 warm-up + 2,000 interleaved iters)
 
-| Method | Params | MACs | FLOPs | CPU Pure (ms, mean / p95) | GPU Pure (ms, mean / p95) | GPU E2E w/ H2D+D2H (ms, mean / p95) | GPU Peak VRAM (MiB) |
+| Method | Params | MACs | FLOPs | CPU Pure (ms, p50 / mean / p95) | GPU Pure (ms, p50 / mean / p95) | GPU E2E w/ H2D+D2H (ms, p50 / mean / p95) | GPU Peak VRAM (MiB) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `ar8` | 16 | 4,096 | 8,192 | 0.004 / 0.004 | N/A | N/A | 0.00 |
-| `param_matched_csi_gru` | 62,421 | 373,496 | 746,992 | 0.239 / 0.263 | 0.304 / 0.390 | 0.419 / 0.537 | 17.53 |
-| `motion_gru_concat` | 62,448 | 348,432 | 696,864 | 0.369 / 0.572 | 0.453 / 0.595 | 0.508 / 0.751 | 17.52 |
-| `motion_gru_film` | 62,704 | 349,008 | 698,016 | 0.608 / 0.822 | 0.597 / 0.895 | 0.499 / 0.555 | 17.52 |
+| `ar8` | 16 | 4,096 | 8,192 | 0.004 / 0.004 / 0.004 | N/A | N/A | 0.00 |
+| `param_matched_csi_gru` | 62,421 | 373,496 | 746,992 | 0.240 / 0.285 / 0.477 | 0.193 / 0.231 / 0.338 | 0.259 / 0.312 / 0.489 | 17.53 |
+| `motion_gru_concat` | 62,448 | 348,432 | 696,864 | 0.292 / 0.338 / 0.557 | 0.337 / 0.428 / 0.622 | 0.464 / 0.514 / 0.715 | 17.52 |
+| `motion_gru_film` | 62,704 | 349,008 | 698,016 | 0.363 / 0.481 / 0.715 | 0.432 / 0.563 / 0.922 | 0.484 / 0.612 / 1.027 | 17.52 |

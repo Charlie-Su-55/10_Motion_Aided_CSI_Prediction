@@ -1,9 +1,9 @@
 """Model complexity (parameters, theoretical MACs/FLOPs) and CPU/GPU latency profiling.
 
 Provides exact single-sample (batch=1) analytical MAC/FLOP counts and measured
-edge inference latency with warm-up + repeated timing, explicitly separating
-pure on-device model forward pass from host-to-device (H2D) and device-to-host
-(D2H) transfer overhead.
+edge inference latency with GPU clock stabilization, warm-up (>=300 iters), and
+interleaved Pure vs. E2E timing blocks (2,000 iters) so laptop GPU boost jitter
+cannot invert ``GPU E2E >= GPU Pure``. Reports median (p50), mean, and p95.
 """
 
 from __future__ import annotations
@@ -24,11 +24,7 @@ def estimate_ar_complexity(
     num_subcarriers: int = 16,
     num_antennas: int = 8,
 ) -> dict[str, int]:
-    """Analytical parameters and real MACs/FLOPs for complex scalar AR(K) FIR.
-
-    Each complex multiply ``a_k * h_{t-k}`` uses 4 real multiplications and 2
-    real additions (4 real MACs = 8 real FLOPs) across ``F * Nt`` complex taps.
-    """
+    """Analytical parameters and real MACs/FLOPs for complex scalar AR(K) FIR."""
     n_complex = num_subcarriers * num_antennas
     real_params = 2 * int(order)  # K complex scalar coefficients
     macs = 4 * int(order) * n_complex
@@ -43,14 +39,7 @@ def estimate_gru_model_complexity(
     model: nn.Module,
     history_length: int = 8,
 ) -> dict[str, int]:
-    """Exact layer-by-layer theoretical MACs and FLOPs for ``batch = 1``.
-
-    Counts:
-        - ``Linear(in, out)``: ``in * out`` MACs per time step (or once for MLP/head).
-        - ``GRU(in, H, num_layers)``: ``L * 3 * (in * H + H * H)`` MACs for layer 0,
-          plus ``L * 3 * (H * H + H * H)`` for subsequent layers.
-        - FiLM elementwise modulation: ``L * proj_dim + hidden_size`` MACs.
-    """
+    """Exact layer-by-layer theoretical MACs and FLOPs for ``batch = 1``."""
     L = int(history_length)
     n_params = count_trainable_parameters(model)
 
@@ -58,12 +47,9 @@ def estimate_gru_model_complexity(
         D = model.input_dim
         P = model.proj_dim
         H = model.hidden_size
-        macs = 0
-        macs += L * D * P  # in_proj over L steps
-        macs += L * 3 * (P * H + H * H)  # GRU layer 0
+        macs = L * D * P + L * 3 * (P * H + H * H) + H * D
         if model.num_layers > 1:
             macs += (model.num_layers - 1) * L * 3 * (2 * H * H)
-        macs += H * D  # out_head
         return {"num_parameters": n_params, "macs": int(macs), "flops": int(2 * macs)}
 
     if isinstance(model, MotionResidualGRU):
@@ -71,32 +57,38 @@ def estimate_gru_model_complexity(
         P = model.proj_dim
         H = model.hidden_size
         M = model.motion_embed_dim
-        macs = 0
-        macs += 1 * M + M * M  # motion_mlp: Linear(1, M) + Linear(M, M)
-        macs += L * D * P  # in_proj over L steps
+        macs = (1 * M + M * M) + L * D * P
         if model.fusion == "film":
-            macs += M * (2 * P) + L * P  # film_in linear + L*P scale mults
-            macs += L * 3 * (P * H + H * H)  # GRU layer 0
+            macs += M * (2 * P) + L * P
+            macs += L * 3 * (P * H + H * H)
             if model.num_layers > 1:
                 macs += (model.num_layers - 1) * L * 3 * (2 * H * H)
-            macs += M * (2 * H) + H  # film_out linear + H scale mults
-            macs += H * D  # out_head
+            macs += M * (2 * H) + H + H * D
         else:
             macs += L * 3 * (P * H + H * H)
             if model.num_layers > 1:
                 macs += (model.num_layers - 1) * L * 3 * (2 * H * H)
-            macs += (H + M) * D  # concat out_head
+            macs += (H + M) * D
         return {"num_parameters": n_params, "macs": int(macs), "flops": int(2 * macs)}
 
     raise TypeError(f"Unsupported model type for analytical MAC estimation: {type(model).__name__}")
+
+
+def _stabilize_gpu_clocks(device: torch.device, iters: int = 400) -> None:
+    """Ramp laptop GPU out of idle power states before latency measurement."""
+    a = torch.randn(512, 512, device=device)
+    b = torch.randn(512, 512, device=device)
+    for _ in range(iters):
+        _ = a @ b
+    torch.cuda.synchronize(device)
 
 
 def benchmark_ar_cpu_latency(
     order: int = 8,
     num_subcarriers: int = 16,
     num_antennas: int = 8,
-    warmup_iters: int = 50,
-    timed_iters: int = 500,
+    warmup_iters: int = 300,
+    timed_iters: int = 2000,
 ) -> dict[str, float]:
     """Measure single-sample NumPy CPU latency for complex AR(K) prediction."""
     rng = np.random.default_rng(42)
@@ -117,10 +109,13 @@ def benchmark_ar_cpu_latency(
         times_ms[i] = (time.perf_counter() - t0) * 1000.0
 
     return {
+        "cpu_pure_ms_median": round(float(np.median(times_ms)), 5),
         "cpu_pure_ms_mean": round(float(np.mean(times_ms)), 5),
         "cpu_pure_ms_p95": round(float(np.percentile(times_ms, 95)), 5),
+        "gpu_pure_ms_median": float("nan"),
         "gpu_pure_ms_mean": float("nan"),
         "gpu_pure_ms_p95": float("nan"),
+        "gpu_e2e_ms_median": float("nan"),
         "gpu_e2e_ms_mean": float("nan"),
         "gpu_e2e_ms_p95": float("nan"),
         "gpu_peak_vram_mib": 0.0,
@@ -133,11 +128,15 @@ def benchmark_torch_model_latency(
     *,
     history_length: int = 8,
     input_dim: int = 256,
-    warmup_iters: int = 50,
-    timed_iters: int = 500,
+    warmup_iters: int = 300,
+    timed_iters: int = 2000,
     measure_gpu: bool = True,
 ) -> dict[str, float]:
-    """Measure batch=1 CPU pure, GPU pure, and GPU end-to-end (H2D+fwd+D2H) latency."""
+    """Measure batch=1 CPU pure, GPU pure, and GPU end-to-end (H2D+fwd+D2H) latency.
+
+    Uses clock stabilization and interleaved Pure/E2E timing blocks to prevent
+    laptop GPU frequency boost drift from inverting ``GPU E2E >= GPU Pure``.
+    """
     # --- CPU Pure ---
     model_cpu = model.to("cpu").eval()
     x_cpu = torch.randn(1, history_length, input_dim, dtype=torch.float32)
@@ -153,10 +152,13 @@ def benchmark_torch_model_latency(
         cpu_times[i] = (time.perf_counter() - t0) * 1000.0
 
     result: dict[str, float] = {
+        "cpu_pure_ms_median": round(float(np.median(cpu_times)), 5),
         "cpu_pure_ms_mean": round(float(np.mean(cpu_times)), 5),
         "cpu_pure_ms_p95": round(float(np.percentile(cpu_times, 95)), 5),
+        "gpu_pure_ms_median": float("nan"),
         "gpu_pure_ms_mean": float("nan"),
         "gpu_pure_ms_p95": float("nan"),
+        "gpu_e2e_ms_median": float("nan"),
         "gpu_e2e_ms_mean": float("nan"),
         "gpu_e2e_ms_p95": float("nan"),
         "gpu_peak_vram_mib": 0.0,
@@ -164,51 +166,56 @@ def benchmark_torch_model_latency(
 
     if measure_gpu and torch.cuda.is_available():
         device = torch.device("cuda:0")
+        _stabilize_gpu_clocks(device, iters=400)
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(device)
+
         model_gpu = model.to(device).eval()
         x_gpu = x_cpu.to(device)
         s_gpu = s_cpu.to(device)
 
-        # Warm-up pure GPU forward
+        # Warm up BOTH pure and E2E paths thoroughly before timing
         for _ in range(warmup_iters):
             _ = model_gpu(x_gpu, s_gpu)
-        torch.cuda.synchronize(device)
-
-        # Pure on-device GPU forward latency
-        gpu_pure_times = np.empty(timed_iters, dtype=np.float64)
-        for i in range(timed_iters):
-            torch.cuda.synchronize(device)
-            t0 = time.perf_counter()
-            _ = model_gpu(x_gpu, s_gpu)
-            torch.cuda.synchronize(device)
-            gpu_pure_times[i] = (time.perf_counter() - t0) * 1000.0
-
-        # End-to-end GPU latency including H2D copy + forward + D2H copy
-        for _ in range(warmup_iters):
             _ = model_gpu(x_cpu.to(device), s_cpu.to(device)).cpu()
         torch.cuda.synchronize(device)
 
-        gpu_e2e_times = np.empty(timed_iters, dtype=np.float64)
-        for i in range(timed_iters):
-            torch.cuda.synchronize(device)
-            t0 = time.perf_counter()
-            out_host = model_gpu(x_cpu.to(device), s_cpu.to(device)).cpu()
-            torch.cuda.synchronize(device)
-            _ = out_host
-            gpu_e2e_times[i] = (time.perf_counter() - t0) * 1000.0
+        # Interleave Pure and E2E in balanced blocks to eliminate clock-state drift
+        num_blocks = 10
+        block_size = max(1, timed_iters // num_blocks)
+        actual_iters = num_blocks * block_size
+        gpu_pure_times = np.empty(actual_iters, dtype=np.float64)
+        gpu_e2e_times = np.empty(actual_iters, dtype=np.float64)
+
+        for blk in range(num_blocks):
+            base = blk * block_size
+            for j in range(block_size):
+                torch.cuda.synchronize(device)
+                t0 = time.perf_counter()
+                _ = model_gpu(x_gpu, s_gpu)
+                torch.cuda.synchronize(device)
+                gpu_pure_times[base + j] = (time.perf_counter() - t0) * 1000.0
+
+            for j in range(block_size):
+                torch.cuda.synchronize(device)
+                t0 = time.perf_counter()
+                out_host = model_gpu(x_cpu.to(device), s_cpu.to(device)).cpu()
+                torch.cuda.synchronize(device)
+                _ = out_host
+                gpu_e2e_times[base + j] = (time.perf_counter() - t0) * 1000.0
 
         peak_vram_mib = float(torch.cuda.max_memory_allocated(device)) / (1024**2)
         result.update(
             {
+                "gpu_pure_ms_median": round(float(np.median(gpu_pure_times)), 5),
                 "gpu_pure_ms_mean": round(float(np.mean(gpu_pure_times)), 5),
                 "gpu_pure_ms_p95": round(float(np.percentile(gpu_pure_times, 95)), 5),
+                "gpu_e2e_ms_median": round(float(np.median(gpu_e2e_times)), 5),
                 "gpu_e2e_ms_mean": round(float(np.mean(gpu_e2e_times)), 5),
                 "gpu_e2e_ms_p95": round(float(np.percentile(gpu_e2e_times, 95)), 5),
                 "gpu_peak_vram_mib": round(peak_vram_mib, 3),
             }
         )
-        # Restore CPU to avoid holding GPU memory unnecessarily
         model.to("cpu")
 
     return result
@@ -216,11 +223,11 @@ def benchmark_torch_model_latency(
 
 def profile_model_suite(
     history_length: int = 8,
-    warmup_iters: int = 50,
-    timed_iters: int = 500,
+    warmup_iters: int = 300,
+    timed_iters: int = 2000,
     measure_gpu: bool = True,
 ) -> list[dict[str, Any]]:
-    """Profile AR(8), param_matched_csi_gru, motion_gru_concat, and motion_gru_film."""
+    """Profile AR(K), param_matched_csi_gru, motion_gru_concat, and motion_gru_film."""
     from motion_csi.models.motion_residual_gru import build_param_matched_csi_gru
 
     rows: list[dict[str, Any]] = []

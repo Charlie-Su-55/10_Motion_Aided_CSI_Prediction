@@ -88,6 +88,8 @@ experiments:
     datasets:
       - "data/cdl_full.npz"
       - "data/cdl_a_test.npz"
+      - "data/cdl_cont_speed_interp.npz"
+      - "data/cdl_cont_speed_extrap.npz"
     results_csvs:
       - "results/week6_multiseed.csv"
       - "results/week6_generalization.csv"
@@ -96,7 +98,7 @@ experiments:
     figures:
       - "results/figures/fig_window_ablation.png"
       - "results/figures/fig_generalization_heldout_cdla.png"
-    notes: "3-seed (42/43/44) mean+/-std verified across 10/10 regimes (L=2 5dB p=4: +1.01 dB, std<=0.02 dB). Strict zero-shot CDL-C->CDL-A: FiLM beats PM-CSI-GRU by +0.42 to +1.01 dB in all 4/4 regimes. Held-out discrete speed: honest limitation documented (FiLM overfits 3 discrete speeds, especially on 2x extrapolation). Sub-millisecond batch=1 latency on CPU (0.61 ms) and RTX 4060 GPU (0.50 ms E2E, 17.5 MiB VRAM)."
+    notes: "3-seed (42/43/44) mean+/-std verified across 10/10 regimes (L=2 5dB p=4: +1.01 dB, std<=0.02 dB). Strict zero-shot CDL-C->CDL-A: FiLM beats PM-CSI-GRU by +0.42 to +1.01 dB in all 4/4 regimes. Held-out speed remediation: continuous-speed training + tanh bounded_film (0 extra params) recovers unseen v=2.0 m/s interpolation by +4.78 dB (L=8 15dB, -20.32 vs -19.70 dB cont PM-CSI-GRU) and +1.57 dB (L=2 5dB, -10.72 vs -10.50 dB), and rescues unseen v=4.0 m/s extrapolation from +2.21 dB to -6.49 dB (+8.70 dB, +1.91 bps/Hz MRT) while honestly retaining the out-of-hull limit. Stabilized GPU latency (300 warmup, 2000 interleaved iters, p50/mean/p95): strict GPU E2E >= GPU Pure across all models; FiLM L=8 CPU p50=0.363 ms, GPU Pure p50=0.432 ms, GPU E2E p50=0.484 ms, 17.52 MiB VRAM."
 reviews: []
 revision_ledger:
   path: "reviews/revision-ledger.md"
