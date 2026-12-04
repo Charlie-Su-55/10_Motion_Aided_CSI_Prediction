@@ -14,6 +14,7 @@ from motion_csi.models.motion_residual_gru import (
     build_param_matched_csi_gru,
 )
 from motion_csi.training.losses import DifferentiableDenormalizer, SampleNMSELoss
+from motion_csi.training.trainer import perturb_speeds_relative
 
 
 def _make_dummy_normalizer() -> ChannelNormalizer:
@@ -148,3 +149,18 @@ def test_motion_gru_shapes_param_matching_and_gradients(fusion: str, residual: b
     loss_fn(out2, target).backward()
     for name, p in motion_model.named_parameters():
         assert p.grad is not None and float(p.grad.abs().sum().item()) > 0.0, f"Zero grad on {name}"
+
+
+def test_relative_speed_perturbation_bounds_and_determinism() -> None:
+    speeds = np.array([0.5, 1.0, 2.0, 4.0] * 100, dtype=np.float32)
+
+    u1 = perturb_speeds_relative(speeds, mode="uniform", rel_level=0.20, seed=42)
+    u2 = perturb_speeds_relative(speeds, mode="uniform", rel_level=0.20, seed=42)
+    np.testing.assert_array_equal(u1, u2)
+    assert np.all(u1 >= 0.0)
+    rel_err = np.abs(u1 - speeds) / speeds
+    assert float(np.max(rel_err)) <= 0.20 + 1e-6
+
+    g = perturb_speeds_relative(speeds, mode="gaussian", rel_level=0.30, seed=7)
+    assert np.all(g >= 0.0)
+    assert not np.allclose(g, speeds)

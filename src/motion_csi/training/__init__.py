@@ -4,6 +4,7 @@ from motion_csi.training.losses import DifferentiableDenormalizer, SampleNMSELos
 from motion_csi.training.trainer import (
     TrainConfig,
     VectorizedTrajectorySplit,
+    perturb_speeds_relative,
     predict_split_complex,
     seed_everything,
     train_model,
@@ -14,6 +15,7 @@ __all__ = [
     "SampleNMSELoss",
     "TrainConfig",
     "VectorizedTrajectorySplit",
+    "perturb_speeds_relative",
     "predict_split_complex",
     "seed_everything",
     "train_model",
